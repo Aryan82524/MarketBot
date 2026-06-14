@@ -1,0 +1,278 @@
+{
+  "name": "MarketBot Weekly Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Weekly Schedule (Mon 9 AM)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/api/v1/auth/token",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "username", "value": "admin" },
+            { "name": "password", "value": "marketbot" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "get-auth-token",
+      "name": "Get Auth Token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/api/v1/keywords/research",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.data.access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "topic", "value": "digital marketing" },
+            { "name": "limit", "value": "20" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "keyword-research",
+      "name": "Trigger Keyword Research",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "amount": 30,
+        "unit": "seconds"
+      },
+      "id": "wait-for-research",
+      "name": "Wait 30s for Research",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [860, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://backend:8000/api/v1/keywords/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $node['Get Auth Token'].json.data.access_token }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "recommended", "value": "true" },
+            { "name": "limit", "value": "5" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fetch-recommended-keywords",
+      "name": "Fetch Recommended Keywords",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1080, 300]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "id": "loop-keywords",
+      "name": "Loop Each Keyword",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [1300, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/api/v1/briefs/generate",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $node['Get Auth Token'].json.data.access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "keyword_id", "value": "={{ $json.id }}" },
+            { "name": "target_audience", "value": "digital marketers and business owners" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "generate-brief",
+      "name": "Generate Brief for Keyword",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1520, 300]
+    },
+    {
+      "parameters": {
+        "amount": 60,
+        "unit": "seconds"
+      },
+      "id": "wait-for-briefs",
+      "name": "Wait 60s for Briefs",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1740, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/api/v1/reports/generate",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $node['Get Auth Token'].json.data.access_token }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "generate-report",
+      "name": "Generate Campaign Report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1960, 300]
+    },
+    {
+      "parameters": {
+        "channel": "#marketing",
+        "text": "=📊 *MarketBot Weekly Report*\n\n{{ $json.data.campaign_summary || 'Report generated successfully.' }}\n\n*Keywords:* {{ $json.data.total_keywords || 0 }} | *Briefs:* {{ $json.data.total_briefs || 0 }} | *Avg Difficulty:* {{ $json.data.avg_difficulty_score || 0 }}/10",
+        "otherOptions": {}
+      },
+      "id": "slack-report",
+      "name": "Send Report to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2180, 300]
+    },
+    {
+      "parameters": {
+        "channel": "#marketing",
+        "text": "=🚨 *MarketBot Error Alert*\n\nA workflow step failed:\n*Node:* {{ $node.name }}\n*Error:* {{ $json.error || 'Unknown error' }}\n\nPlease investigate.",
+        "otherOptions": {}
+      },
+      "id": "slack-error-alert",
+      "name": "Error Alert to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1200, 520]
+    },
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "On Error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [960, 520]
+    }
+  ],
+  "connections": {
+    "Weekly Schedule (Mon 9 AM)": {
+      "main": [
+        [{ "node": "Get Auth Token", "type": "main", "index": 0 }]
+      ]
+    },
+    "Get Auth Token": {
+      "main": [
+        [{ "node": "Trigger Keyword Research", "type": "main", "index": 0 }]
+      ]
+    },
+    "Trigger Keyword Research": {
+      "main": [
+        [{ "node": "Wait 30s for Research", "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait 30s for Research": {
+      "main": [
+        [{ "node": "Fetch Recommended Keywords", "type": "main", "index": 0 }]
+      ]
+    },
+    "Fetch Recommended Keywords": {
+      "main": [
+        [{ "node": "Loop Each Keyword", "type": "main", "index": 0 }]
+      ]
+    },
+    "Loop Each Keyword": {
+      "main": [
+        [{ "node": "Generate Brief for Keyword", "type": "main", "index": 0 }]
+      ]
+    },
+    "Generate Brief for Keyword": {
+      "main": [
+        [{ "node": "Wait 60s for Briefs", "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait 60s for Briefs": {
+      "main": [
+        [{ "node": "Generate Campaign Report", "type": "main", "index": 0 }]
+      ]
+    },
+    "Generate Campaign Report": {
+      "main": [
+        [{ "node": "Send Report to Slack", "type": "main", "index": 0 }]
+      ]
+    },
+    "On Error": {
+      "main": [
+        [{ "node": "Error Alert to Slack", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    { "name": "marketing" },
+    { "name": "automation" },
+    { "name": "seo" }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-01-01T00:00:00.000Z",
+  "versionId": "1"
+}
